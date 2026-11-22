@@ -22,6 +22,11 @@ public class RLAgentScript : Agent, IPenguin
     public EggScript eggController;
     public GameObject player;
     public SphereCollider attackArea;
+    public Animator animator;
+
+    [Header("Animation")]
+    [Tooltip("Minimum NavMeshAgent speed for the Walk animation to play.")]
+    public float walkSpeedThreshold = 0.1f;
 
     [Header("Observation distance")]
     public float maxDistance = 50f;
@@ -61,8 +66,8 @@ public class RLAgentScript : Agent, IPenguin
     private const float ENEMY_SCAN_INTERVAL = 0.25f;
     private float enemyScanTimer;
 
-    private const float ATTACK_TIME = 1f;
-    private float attackTimer;
+    private bool isAttacking;
+    private bool attackAnimStarted;
 
     private EnemyScript currentEnemy;   // non-scared enemy currently targeted
 
@@ -254,6 +259,7 @@ public class RLAgentScript : Agent, IPenguin
         }
         if(!isHunting)handleHunger();
         handleAttack();
+        handleWalkAnimation();
 
         // Reset when incubating, or when the penguin sees the player incubating the egg
         // (not possible underwater). While incubating, IsAlone() is false too.
@@ -288,11 +294,7 @@ public class RLAgentScript : Agent, IPenguin
         if (isIncubating) stopIncubating();
         if (isHunting) stopHunting();
 
-        if (attackArea != null && attackArea.enabled)
-        {
-            attackArea.enabled = false;
-            attackTimer = 0f;
-        }
+        if (isAttacking) stopAttack();
 
         if (agent != null && agent.isOnNavMesh)
         {
@@ -344,17 +346,69 @@ public class RLAgentScript : Agent, IPenguin
         hungerLevel = Mathf.Clamp(hungerLevel + Time.deltaTime * hungerSpeed * 5, 0, MAX_HUNGER_LEVEL);
     }
 
+    void SetWalking(bool walking)
+    {
+        if (animator != null && animator.isActiveAndEnabled)
+            animator.SetBool("isWalking", walking);
+    }
+
+    void handleWalkAnimation()
+    {
+        bool walking = !isHunting && !isIncubating
+            && agent != null && agent.isOnNavMesh && !agent.isStopped
+            && agent.velocity.sqrMagnitude > walkSpeedThreshold * walkSpeedThreshold;
+        SetWalking(walking);
+    }
+
+    void stopAttack()
+    {
+        isAttacking = false;
+        attackAnimStarted = false;
+        if (attackArea != null) attackArea.enabled = false;
+    }
+
+    // Attack finished on its own: release the Attacking action so the next decision can be made
+    void finishAttack()
+    {
+        stopAttack();
+        completeAction();
+    }
+
     void handleAttack()
     {
-        if (attackArea != null && attackArea.enabled)
+        if (!isAttacking) return;
+
+        // No animator: nothing to wait for
+        if (animator == null || !animator.isActiveAndEnabled)
         {
-            attackTimer += Time.deltaTime;
-            if (attackTimer >= ATTACK_TIME)
-            {
-                attackArea.enabled = false;
-                attackTimer = 0f;
-            }
+            finishAttack();
+            return;
         }
+
+        bool inAttackState = animator.GetCurrentAnimatorStateInfo(0).IsName("Attack");
+        if (inAttackState)
+        {
+            attackAnimStarted = true;
+        }
+        else if (attackAnimStarted && !animator.IsInTransition(0))
+        {
+            // Attack animation has finished and we've left the state
+            finishAttack();
+        }
+    }
+
+    Vector3 getIncubationPosition(){
+        // Direction from the target back toward this agent
+        Vector3 dirToAgent = (transform.position - incubationTarget.position).normalized;
+        
+        // Fallback in case they are at the exact same position
+        if (dirToAgent == Vector3.zero) dirToAgent = Vector3.forward;
+
+        // Desired stop position on the ring around the target
+        Vector3 waypoint = incubationTarget.position + dirToAgent * 2f;
+
+        return waypoint;
+    
     }
 
     void performIncubationAction()
@@ -374,7 +428,7 @@ public class RLAgentScript : Agent, IPenguin
         }
         else if (incubationTarget != null && agent != null && agent.isOnNavMesh)
         {
-            agent.SetDestination(incubationTarget.position);
+            agent.SetDestination(getIncubationPosition());
         }
     }
 
@@ -400,15 +454,19 @@ public class RLAgentScript : Agent, IPenguin
 
     void attack()
     {
-        if (attackArea != null && !attackArea.enabled)
-        {
-            attackArea.enabled = true;
-            attackTimer = 0f;
-        }
+        if (isAttacking) return;
+
+        isAttacking = true;
+        attackAnimStarted = false;
+        if (attackArea != null) attackArea.enabled = true;
+        if (animator != null && animator.isActiveAndEnabled) animator.SetTrigger("Scare");
     }
 
     void performAttackAction()
     {
+        // Wait for the Scare animation to finish; handleAttack() completes the action
+        if (isAttacking) return;
+
         if (currentEnemy == null || attackArea == null)
         {
             completeAction();
@@ -420,7 +478,6 @@ public class RLAgentScript : Agent, IPenguin
         {
             if (agent != null && agent.hasPath) agent.ResetPath();
             attack();
-            completeAction();
         }
         else if (agent != null && agent.isOnNavMesh)
         {

@@ -33,9 +33,13 @@ public class AgentScript : MonoBehaviour, IPenguin
     public GameObject player;
 
     public SphereCollider attackArea;
+    public Animator animator;
 
-    private float ATTACK_TIME = 1f;
-    private float attackTimer = 0f;
+    [Tooltip("Minimum NavMeshAgent speed for the Walk animation to play.")]
+    public float walkSpeedThreshold = 0.1f;
+
+    private bool isAttacking = false;
+    private bool attackAnimStarted = false;
 
     private GameObject currentEnemy;
     private Node behaviorTree;
@@ -87,11 +91,7 @@ public class AgentScript : MonoBehaviour, IPenguin
             stopHunting();
         }
 
-        if (attackArea != null && attackArea.enabled)
-        {
-            attackArea.enabled = false;
-            attackTimer = 0f;
-        }
+        if (isAttacking) stopAttack();
 
         // Reset movement path and ensure body is visible
         if (agent != null && agent.isOnNavMesh)
@@ -146,22 +146,64 @@ public class AgentScript : MonoBehaviour, IPenguin
         // }
     }
 
+    void SetWalking(bool walking){
+        if (animator != null && animator.isActiveAndEnabled)
+            animator.SetBool("isWalking", walking);
+    }
+
+    void handleWalkAnimation(){
+        bool walking = !isHunting && !isIncubating
+            && agent != null && agent.isOnNavMesh && !agent.isStopped
+            && agent.velocity.sqrMagnitude > walkSpeedThreshold * walkSpeedThreshold;
+        SetWalking(walking);
+    }
+
+    void stopAttack(){
+        isAttacking = false;
+        attackAnimStarted = false;
+        if (attackArea != null) attackArea.enabled = false;
+    }
+
     void handleAttack(){
-        if(attackArea != null && attackArea.enabled){
-            attackTimer += Time.deltaTime;
-            if(attackTimer >= ATTACK_TIME){
-                attackArea.enabled = false;
-                attackTimer = 0f;
-            }
+        if (!isAttacking) return;
+
+        // No animator: nothing to wait for
+        if (animator == null || !animator.isActiveAndEnabled){
+            stopAttack();
+            return;
+        }
+
+        bool inAttackState = animator.GetCurrentAnimatorStateInfo(0).IsName("Attack");
+        if (inAttackState){
+            attackAnimStarted = true;
+        }
+        else if (attackAnimStarted && !animator.IsInTransition(0)){
+            // Attack animation has finished and we've left the state
+            stopAttack();
         }
     }
 
     void attack(){
-        if(attackArea != null && !attackArea.enabled)
-        {
-            attackArea.enabled = true;
-            attackTimer = 0f;
-        }
+        if (isAttacking) return;
+
+        isAttacking = true;
+        attackAnimStarted = false;
+        if (attackArea != null) attackArea.enabled = true;
+        if (animator != null && animator.isActiveAndEnabled) animator.SetTrigger("Scare");
+    }
+
+    Vector3 getIncubationPosition(){
+        // Direction from the target back toward this agent
+        Vector3 dirToAgent = (transform.position - incubationTarget.position).normalized;
+        
+        // Fallback in case they are at the exact same position
+        if (dirToAgent == Vector3.zero) dirToAgent = Vector3.forward;
+
+        // Desired stop position on the ring around the target
+        Vector3 waypoint = incubationTarget.position + dirToAgent * 2f;
+
+        return waypoint;
+    
     }
 
     // Behaviour tree
@@ -213,12 +255,17 @@ public class AgentScript : MonoBehaviour, IPenguin
                 }),
                 new ActionNode(() => {
                     if (incubationTarget != null && agent != null)
-                        agent.SetDestination(incubationTarget.position);
+                        agent.SetDestination(getIncubationPosition());
                 })
             })
         });
 
         return new Selector(new List<Node> {
+            // While the Scare animation plays, hold still and don't pick any other action
+            new Sequence(new List<Node> {
+                new ConditionNode(() => isAttacking),
+                new ActionNode(() => { if (agent != null && agent.isOnNavMesh && agent.hasPath) agent.ResetPath(); })
+            }),
             new Sequence(new List<Node> { new ConditionNode(() => isHunting && hungerLevel < MAX_HUNGER_LEVEL), Hunt() }),
             new Sequence(new List<Node> { new ConditionNode(() => currentEnemy != null), Attack() }),
             new Sequence(new List<Node> { new ConditionNode(() => hungerLevel <= MAX_HUNGER_LEVEL * 0.25f), Hunt() }),
@@ -258,6 +305,7 @@ public class AgentScript : MonoBehaviour, IPenguin
         handleAttack();
 
         behaviorTree.Evaluate();
+        handleWalkAnimation();
     }
 
     void OnTriggerEnter(Collider collider){

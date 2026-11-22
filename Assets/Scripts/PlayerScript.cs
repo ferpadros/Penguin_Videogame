@@ -28,9 +28,10 @@ public class PlayerScript : MonoBehaviour, IPenguin
 
     public Slider hungerSlider;
     public SphereCollider attackArea;
+    public Animator animator;
 
-    private float ATTACK_TIME = 1f;
-    private float attackTimer = 0f;
+    private bool isAttacking = false;
+    private bool attackAnimStarted = false;
 
     void Start() 
     { 
@@ -56,10 +57,10 @@ public class PlayerScript : MonoBehaviour, IPenguin
         if (attackArea == null)
         {
             attackArea = GetComponent<SphereCollider>();
-            if (attackArea != null)
-            {
-                attackArea.enabled = false;
-            }
+        }
+        if (attackArea != null)
+        {
+            attackArea.enabled = false;
         }
     }
 
@@ -109,20 +110,52 @@ public class PlayerScript : MonoBehaviour, IPenguin
         }
     }
 
+    void startAttack(){
+        if (isAttacking) return;
+
+        isAttacking = true;
+        attackAnimStarted = false;
+        if (attackArea != null) attackArea.enabled = true;
+        if (animator != null) animator.SetTrigger("Scare");
+    }
+
+    void stopAttack(){
+        isAttacking = false;
+        attackAnimStarted = false;
+        if (attackArea != null) attackArea.enabled = false;
+    }
+
     void handleAttack(){
-        // Check if attackArea exists and is enabled
-        if(attackArea != null && attackArea.enabled){
-            attackTimer += Time.deltaTime;
-            if(attackTimer >= ATTACK_TIME){
-                attackArea.enabled = false;
-                attackTimer = 0f;
-            }
+        if (!isAttacking) return;
+
+        // No animator: nothing to wait for
+        if (animator == null){
+            stopAttack();
+            return;
+        }
+
+        bool inAttackState = animator.GetCurrentAnimatorStateInfo(0).IsName("Scare");
+        if (inAttackState){
+            attackAnimStarted = true;
+        }
+        else if (attackAnimStarted && !animator.IsInTransition(0)){
+            // Attack animation has finished and we've left the state
+            stopAttack();
+        }
+    }
+
+    void SetWalking(bool walking)
+    {
+        if (animator != null)
+        {
+            animator.SetBool("isWalking", walking);
         }
     }
 
     void Update() 
     {
         if(isHunting){
+            SetWalking(false);
             handleHunting();
             return;
         }else{
@@ -132,6 +165,7 @@ public class PlayerScript : MonoBehaviour, IPenguin
         handleAttack();
 
         if(isIncubating){
+            SetWalking(false);
             if(Keyboard.current.escapeKey.isPressed){
                 if (eggController != null) eggController.StopIncubation();
                 stopIncubating();
@@ -139,18 +173,14 @@ public class PlayerScript : MonoBehaviour, IPenguin
             return;
         }
 
-        // 1. Ground check reset
+        // Ground check reset
         if (controller.isGrounded && velocity.y < 0)
         { 
             velocity.y = -2f; // Slight downward force to stay stuck to slopes/ground
         }
 
         if(Keyboard.current.spaceKey.isPressed){
-            if(attackArea != null)
-            {
-                attackArea.enabled = true; 
-                attackTimer = 0f;        
-            }
+            startAttack();
         }
 
         if(Keyboard.current.enterKey.isPressed){
@@ -174,10 +204,12 @@ public class PlayerScript : MonoBehaviour, IPenguin
         if (Keyboard.current.upArrowKey.isPressed) move = transform.forward;
         if (Keyboard.current.downArrowKey.isPressed) move = -transform.forward;
 
-        // 2. Accumulate downward acceleration over time
+        SetWalking(move != Vector3.zero);
+
+        // Accumulate downward acceleration over time
         velocity.y += gravity * Time.deltaTime;
 
-        // 3. Combine horizontal movement and vertical gravity velocity into a single Move call
+        // Combine horizontal movement and vertical gravity velocity into a single Move call
         Vector3 finalMove = (move * moveSpeed) + velocity;
         controller.Move(finalMove * Time.deltaTime);
     }
