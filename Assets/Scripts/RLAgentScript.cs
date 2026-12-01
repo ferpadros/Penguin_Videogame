@@ -352,7 +352,7 @@ public class RLAgentScript : Agent, IPenguin
             return;
         }
 
-        bool inAttackState = animator.GetCurrentAnimatorStateInfo(0).IsName("Attack");
+        bool inAttackState = animator.GetCurrentAnimatorStateInfo(0).IsName("Scare");
         if (inAttackState)
         {
             attackAnimStarted = true;
