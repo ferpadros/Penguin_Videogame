@@ -233,6 +233,10 @@ public class PlayerScript : MonoBehaviour, IPenguin
         }
     }
 
+    public bool IsIncubating(){
+        return isIncubating;
+    }
+
     public bool IsHunting(){
         return isHunting;
     }

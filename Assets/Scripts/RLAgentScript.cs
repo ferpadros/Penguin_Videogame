@@ -6,6 +6,10 @@ using Unity.MLAgents.Sensors;
 
 public class RLAgentScript : Agent, IPenguin
 {
+    private static string csvPath;   // static: survives scene reloads
+    private static int episodeCount;
+    private bool episodeLogged;
+
     public enum AgentState { Attacking = 0, Incubating = 1, Hunting = 2 }
     private AgentState currentState = AgentState.Hunting; // overwritten by the first decision
 
@@ -40,23 +44,16 @@ public class RLAgentScript : Agent, IPenguin
     [Header("Enemy detection")]
     public float enemyDetectionRange = 50f;
 
-    // Scale: terminal outcomes are ±1 and every shaping term is a fraction of that,
-    // so no single shaping signal can outweigh actually winning or losing.
-    [Header("Reward weights")]
-    public float winReward = 1f;        // added once when the survival time is reached
-    public float gameOverPenalty = 1f;  // subtracted once when LogicScript reports game over
-    public float aliveRewardPerSecond = 0.001f;      // ~0.3 over a 300 s episode
-    public float incubationRewardWeight = 0.05f;     // start incubating: weight × (1 − egg warmth)
-    public float hungerRewardWeight = 0.05f;         // start hunting: weight × (1 − hunger)
-    public float earlyLeavePenaltyWeight = 0.1f;     // leaving with the bar empty; ≥ start rewards so enter/leave loops don't pay
-    public float noIncubationPenaltyWeight = 0.01f;  // max penalty per second (egg fully cold, not incubating)
-    public float lowHungerPenaltyWeight = 0.01f;     // max penalty per second (hunger at 0, not hunting)
-
-    // Scaring an enemy is worth as much as the best possible hunting / incubation start
-    private float ScaredEnemyReward => Mathf.Max(hungerRewardWeight, incubationRewardWeight);
+    // Single reward: every second alive earns healthRewardPerSecond × min(egg warmth, own hunger),
+    // both normalized to 0..1. It is never negative, so ending the episode always costs future
+    // reward (no explicit game-over penalty or win bonus needed), and it drops as soon as either
+    // bar starts falling, warning the agent long before the game is lost.
+    [Header("Reward")]
+    public float healthRewardPerSecond = 0.01f; // max ~3 over a 300 s episode
 
     private NavMeshAgent agent;
     private GameObject body;
+    private IPenguin partner; // the other penguin sharing the egg care
 
     private bool isHunting;
     private bool isIncubating;
@@ -73,7 +70,6 @@ public class RLAgentScript : Agent, IPenguin
 
     // Time without incubating. X = time for hunger to drop from full to half.
     private float timeSinceIncubated;
-    private const float EggPenaltyThreshold = 0.9f; // no-incubation penalty starts below this egg warmth (0..1)
     private float noIncubationTime => (MAX_HUNGER_LEVEL * 0.5f) / hungerSpeed;
 
     public override void Initialize()
@@ -86,28 +82,18 @@ public class RLAgentScript : Agent, IPenguin
         }
 
         body = transform.GetChild(0).gameObject;
+        if (player != null) partner = player.GetComponentInParent<IPenguin>();
 
         if (attackArea == null) attackArea = GetComponent<SphereCollider>();
         if (attackArea != null) attackArea.enabled = false;
     }
 
-    protected override void OnEnable()
-    {
-        base.OnEnable();
-        EnemyScript.Scared += HandleEnemyScared;
-    }
-
     protected override void OnDisable()
     {
-        EnemyScript.Scared -= HandleEnemyScared;
+        // Catches episodes ended by a scene reload without OnWin/OnGameOver
+        if (!episodeLogged && Academy.IsInitialized && Academy.Instance.IsCommunicatorOn)
+            LogEpisodeReward("OTHER");
         base.OnDisable();
-    }
-
-    // Reward only enemies scared by this agent's own colliders (not the player's or another penguin's)
-    private void HandleEnemyScared(EnemyScript enemy, GameObject scarer)
-    {
-        if (scarer != null && scarer.GetComponentInParent<RLAgentScript>() == this)
-            AddReward(ScaredEnemyReward);
     }
 
     // No manual reset needed: LogicScript reloads the scene when an episode ends,
@@ -134,36 +120,33 @@ public class RLAgentScript : Agent, IPenguin
             : maxDistance;
         sensor.AddObservation(Mathf.Clamp01(seaDist / maxDistance));
 
-        // Distance to the player (-1 = unknown while hunting)
-        if (isHunting || player == null)
-            sensor.AddObservation(-1f);
-        else
-            sensor.AddObservation(Mathf.Clamp01(Vector3.Distance(transform.position, player.transform.position) / maxDistance));
-
-        // Enemy detected (0/1, -1 = unknown while hunting)
-        // Distance to that enemy (0..1, -1 = no enemy detected / unknown while hunting)
-        if (isHunting)
+        // Player incubating (0/1, -1 = unknown while hunting)
+        // Player hunting (0/1, -1 = unknown while hunting)
+        if (isHunting || partner == null)
         {
             sensor.AddObservation(-1f);
             sensor.AddObservation(-1f);
         }
+        else
+        {
+            sensor.AddObservation(partner.IsIncubating() ? 1f : 0f);
+            sensor.AddObservation(partner.IsHunting() ? 1f : 0f);
+        }
+
+        // Distance to the closest enemy (0..1, -1 = no enemy detected / unknown while hunting)
+        if (isHunting)
+        {
+            sensor.AddObservation(-1f);
+        }
         else if (currentEnemy != null)
         {
-            sensor.AddObservation(1f);
             float enemyDist = Vector3.Distance(transform.position, currentEnemy.transform.position);
             sensor.AddObservation(Mathf.Clamp01(enemyDist / maxDistance));
         }
         else
         {
-            sensor.AddObservation(0f);
             sensor.AddObservation(-1f);
         }
-
-        // Egg being incubated (0/1, -1 = unknown while hunting)
-        if (isHunting || eggController == null)
-            sensor.AddObservation(-1f);
-        else
-            sensor.AddObservation(eggController.IsAlone() ? 0f : 1f);
 
         // Time since the egg was last known to be warmed (0..1 over the penalty ramp)
         sensor.AddObservation(Mathf.Clamp01(timeSinceIncubated / (2f * noIncubationTime)));
@@ -190,37 +173,21 @@ public class RLAgentScript : Agent, IPenguin
         actionInProgress = true;
     }
 
-    // Time-based penalties, applied every frame scaled by Time.deltaTime (weights are per second),
-    // so they don't depend on how often decisions happen or whether a decision was ignored.
-    private void applyStatePenalties(float dt)
+    // The only reward. Applied every frame scaled by Time.deltaTime (weight is per second),
+    // so it doesn't depend on how often decisions happen.
+    private void applyHealthReward(float dt)
     {
-        float hungerNorm = hungerLevel / MAX_HUNGER_LEVEL;
-
-        // No-incubation penalty: 0..1 as the egg's warmth drops from 90% to 0
-        // (paused once Incubating is the chosen state, even before arriving)
-        if (currentState != AgentState.Incubating && eggController != null)
-        {
-            float eggNorm = Mathf.Clamp01(eggController.GetColdLevel() / EggScript.MAX_COLD_LEVEL);
-            if (eggNorm < EggPenaltyThreshold)
-            {
-                float p = Mathf.Clamp01((EggPenaltyThreshold - eggNorm) / EggPenaltyThreshold);
-                AddReward(-noIncubationPenaltyWeight * p * dt);
-            }
-        }
-
-        // Low-hunger penalty: 0..1 as hunger drops from 50 to 0
-        // (paused once Hunting is the chosen state, even before arriving)
-        if (currentState != AgentState.Hunting && hungerNorm < 0.5f)
-        {
-            float p = Mathf.Clamp01((0.5f - hungerNorm) / 0.5f);
-            AddReward(-lowHungerPenaltyWeight * p * dt);
-        }
+        float hungerNorm = Mathf.Clamp01(hungerLevel / MAX_HUNGER_LEVEL);
+        float eggNorm = eggController != null
+            ? Mathf.Clamp01(eggController.GetColdLevel() / EggScript.MAX_COLD_LEVEL)
+            : 1f;
+        AddReward(healthRewardPerSecond * Mathf.Min(eggNorm, hungerNorm) * dt);
     }
 
     /// <summary>Called by LogicScript when the game is over (egg lost, player or penguin starved).</summary>
     public void OnGameOver()
     {
-        AddReward(-gameOverPenalty);
+        // Real terminal state: no explicit penalty, the agent simply loses all future reward.
         LogEpisodeReward("GAME OVER");
         EndEpisode();
     }
@@ -228,21 +195,33 @@ public class RLAgentScript : Agent, IPenguin
     /// <summary>Called by LogicScript when the survival time is reached.</summary>
     public void OnWin()
     {
-        AddReward(winReward);
+        // Time limit, not a terminal state: the trainer bootstraps the value instead of
+        // treating it as zero, so reaching 300 s doesn't look like dying.
         LogEpisodeReward("WIN");
-        EndEpisode();
+        EpisodeInterrupted();
     }
 
     // Must be called before EndEpisode(), which resets the cumulative reward.
     private void LogEpisodeReward(string reason)
     {
-        Debug.Log($"[RLAgent] EPISODE END ({reason}) t={Time.time:F1}s total reward = {GetCumulativeReward():F3}", this);
+        episodeLogged = true;
+        if (csvPath == null)
+        {
+            string dir = System.IO.Path.Combine(Application.dataPath, "../TrainingLogs");
+            System.IO.Directory.CreateDirectory(dir);
+            csvPath = System.IO.Path.Combine(dir, $"episodes_{System.DateTime.Now:yyyyMMdd_HHmmss}.csv");
+            System.IO.File.WriteAllText(csvPath, "episode,academy_step,reason,reward\n");
+            episodeCount = 0;
+        }
+        episodeCount++;
+        System.IO.File.AppendAllText(csvPath, System.FormattableString.Invariant(
+            $"{episodeCount},{Academy.Instance.TotalStepCount},{reason},{GetCumulativeReward():F4}\n"));
+        Debug.Log($"[RLAgent] EPISODE END ({reason}) total reward = {GetCumulativeReward():F3}", this);
     }
 
     void Update()
     {
-        AddReward(aliveRewardPerSecond * Time.deltaTime);
-        applyStatePenalties(Time.deltaTime);
+        applyHealthReward(Time.deltaTime);
 
         decisionTimer -= Time.deltaTime;
         if (!actionInProgress && decisionTimer <= 0f)
@@ -275,21 +254,9 @@ public class RLAgentScript : Agent, IPenguin
         }
     }
 
-    private void changeState(AgentState newState, bool penalizeEarlyLeave = true)
+    private void changeState(AgentState newState)
     {
         if (currentState == newState) return;
-
-        // Penalize leaving hunting / incubating early, proportional to how much of the bar is still unfilled
-        if (penalizeEarlyLeave && isHunting)
-        {
-            float remaining = 1f - Mathf.Clamp01(hungerLevel / MAX_HUNGER_LEVEL);
-            AddReward(-earlyLeavePenaltyWeight * remaining);
-        }
-        if (penalizeEarlyLeave && isIncubating && currentEnemy == null && eggController != null)
-        {
-            float remaining = 1f - Mathf.Clamp01(eggController.GetColdLevel() / EggScript.MAX_COLD_LEVEL);
-            AddReward(-earlyLeavePenaltyWeight * remaining);
-        }
 
         if (isIncubating) stopIncubating();
         if (isHunting) stopHunting();
@@ -422,8 +389,12 @@ public class RLAgentScript : Agent, IPenguin
         if (isIncubationAvailable && eggController != null && eggController.IsAlone())
         {
             startIncubating();
-            AddReward(incubationRewardWeight *
-                (1f - Mathf.Clamp01(eggController.GetColdLevel() / EggScript.MAX_COLD_LEVEL)));
+            completeAction();
+        }
+        else if (isIncubationAvailable && eggController != null && !eggController.IsAlone())
+        {
+            // At the egg but the partner is already incubating: release the action so the
+            // agent can decide again instead of waiting here forever.
             completeAction();
         }
         else if (incubationTarget != null && agent != null && agent.isOnNavMesh)
@@ -439,8 +410,6 @@ public class RLAgentScript : Agent, IPenguin
             if (!isHunting)
             {
                 startHunting();
-                AddReward(hungerRewardWeight *
-                    (1f - Mathf.Clamp01(hungerLevel / MAX_HUNGER_LEVEL)));
             }
             completeAction();
         }
@@ -535,5 +504,6 @@ public class RLAgentScript : Agent, IPenguin
     }
 
     public bool IsHunting() => isHunting;
+    public bool IsIncubating() => isIncubating;
     public float GetHungerLevel() => hungerLevel;
 }

@@ -326,6 +326,10 @@ public class AgentScript : MonoBehaviour, IPenguin
         }
     }
 
+    public bool IsIncubating(){
+        return isIncubating;
+    }
+
     public bool IsHunting(){
         return isHunting;
     }

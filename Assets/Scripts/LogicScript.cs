@@ -6,6 +6,7 @@ using UnityEngine.SceneManagement;
 public class LogicScript : MonoBehaviour
 {
     private GameObject gameOverPanel;
+    private GameObject winPanel;
     private bool restarting;
 
     [Header("Win condition")]
@@ -36,6 +37,17 @@ public class LogicScript : MonoBehaviour
             else
             {
                 Debug.LogError("LogicScript: Could not find child object named 'GameOver' under Canvas!");
+            }
+
+            Transform winPanelTransform = canvas.transform.Find("Win");
+
+            if (winPanelTransform != null)
+            {
+                winPanel = winPanelTransform.gameObject;
+            }
+            else
+            {
+                Debug.LogError("LogicScript: Could not find child object named 'Win' under Canvas!");
             }
 
         }
@@ -113,13 +125,22 @@ public class LogicScript : MonoBehaviour
 
     public void Win()
     {
-        if (restarting) return;
-        restarting = true;
-        foreach (IPenguin penguin in penguins)
+        if (Unity.MLAgents.Academy.IsInitialized && Unity.MLAgents.Academy.Instance.IsCommunicatorOn)
         {
-            if (penguin is RLAgentScript rlAgent) rlAgent.OnWin();
+            if (restarting) return;
+            restarting = true;
+            foreach (IPenguin penguin in penguins)
+            {
+                if (penguin is RLAgentScript rlAgent) rlAgent.OnWin();
+            }
+            PlayAgain();
+            return;
         }
-        PlayAgain();
+        if (winPanel != null)
+        {
+            winPanel.SetActive(true);
+        }
+        Time.timeScale = 0f;
     }
 
     public void PlayAgain()
