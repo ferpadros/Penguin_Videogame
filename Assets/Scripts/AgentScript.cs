@@ -173,7 +173,7 @@ public class AgentScript : MonoBehaviour, IPenguin
             return;
         }
 
-        bool inAttackState = animator.GetCurrentAnimatorStateInfo(0).IsName("Scare");
+        bool inAttackState = animator.GetCurrentAnimatorStateInfo(0).IsName("Attack") || animator.GetCurrentAnimatorStateInfo(0).IsName("Scare");
         if (inAttackState){
             attackAnimStarted = true;
         }
@@ -324,10 +324,6 @@ public class AgentScript : MonoBehaviour, IPenguin
         if(collider.gameObject.name == "Egg"){
             isIncubationAvailable = false;
         }
-    }
-
-    public bool IsIncubating(){
-        return isIncubating;
     }
 
     public bool IsHunting(){
