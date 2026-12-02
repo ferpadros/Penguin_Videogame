@@ -45,7 +45,7 @@ namespace BehaviorTree
           if (_lastLogged != result)          // solo cuando cambia, para no spamear
           {
             _lastLogged = result;
-            Debug.Log($"[{Time.time:F2}] {GetType().Name} -> {result}");
+            // Debug.Log($"[{Time.time:F2}] {GetType().Name} -> {result}");
           }
           return result;
         }

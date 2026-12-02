@@ -79,7 +79,6 @@ public class EnemyScript : MonoBehaviour
         circleTimer = circleTime;
         patienceTimer = patience;
         state = realisticBehaviour ? SkuaState.Circling : SkuaState.Landing;
-        Debug.Log("Skua state: " + state);
     }
 
     void Update()
@@ -246,7 +245,6 @@ public class EnemyScript : MonoBehaviour
     {
         if (state == newState) return;
         state = newState;
-        Debug.Log("Skua state: " + newState);
     }
 
     void ChangeToFlyingAway(SkuaState newState)

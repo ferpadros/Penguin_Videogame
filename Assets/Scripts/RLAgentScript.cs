@@ -24,7 +24,7 @@ public class RLAgentScript : Agent, IPenguin
     public Transform huntingTarget;
     public Transform incubationTarget;
     public EggScript eggController;
-    public GameObject player;
+    public GameObject partner;
     public SphereCollider attackArea;
     public Animator animator;
 
@@ -53,7 +53,7 @@ public class RLAgentScript : Agent, IPenguin
 
     private NavMeshAgent agent;
     private GameObject body;
-    private IPenguin partner; // the other penguin sharing the egg care
+    private IPenguin partnerController; // the other penguin sharing the egg care
 
     private bool isHunting;
     private bool isIncubating;
@@ -82,7 +82,7 @@ public class RLAgentScript : Agent, IPenguin
         }
 
         body = transform.GetChild(0).gameObject;
-        if (player != null) partner = player.GetComponentInParent<IPenguin>();
+        if (partner != null) partnerController = partner.GetComponentInParent<IPenguin>();
 
         if (attackArea == null) attackArea = GetComponent<SphereCollider>();
         if (attackArea != null) attackArea.enabled = false;
@@ -120,17 +120,17 @@ public class RLAgentScript : Agent, IPenguin
             : maxDistance;
         sensor.AddObservation(Mathf.Clamp01(seaDist / maxDistance));
 
-        // Player incubating (0/1, -1 = unknown while hunting)
-        // Player hunting (0/1, -1 = unknown while hunting)
-        if (isHunting || partner == null)
+        // Partner incubating (0/1, -1 = unknown while hunting)
+        // Partner hunting (0/1, -1 = unknown while hunting)
+        if (isHunting || partnerController == null)
         {
             sensor.AddObservation(-1f);
             sensor.AddObservation(-1f);
         }
         else
         {
-            sensor.AddObservation(partner.IsIncubating() ? 1f : 0f);
-            sensor.AddObservation(partner.IsHunting() ? 1f : 0f);
+            sensor.AddObservation(partnerController.IsIncubating() ? 1f : 0f);
+            sensor.AddObservation(partnerController.IsHunting() ? 1f : 0f);
         }
 
         // Distance to the closest enemy (0..1, -1 = no enemy detected / unknown while hunting)
@@ -184,7 +184,7 @@ public class RLAgentScript : Agent, IPenguin
         AddReward(healthRewardPerSecond * Mathf.Min(eggNorm, hungerNorm) * dt);
     }
 
-    /// <summary>Called by LogicScript when the game is over (egg lost, player or penguin starved).</summary>
+    /// <summary>Called by LogicScript when the game is over (egg lost, partner or penguin starved).</summary>
     public void OnGameOver()
     {
         // Real terminal state: no explicit penalty, the agent simply loses all future reward.
@@ -240,7 +240,7 @@ public class RLAgentScript : Agent, IPenguin
         handleAttack();
         handleWalkAnimation();
 
-        // Reset when incubating, or when the penguin sees the player incubating the egg
+        // Reset when incubating, or when the penguin sees the partner incubating the egg
         // (not possible underwater). While incubating, IsAlone() is false too.
         bool eggTended = isIncubating || (!isHunting && eggController != null && !eggController.IsAlone());
         if (eggTended) timeSinceIncubated = 0f;

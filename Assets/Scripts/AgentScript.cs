@@ -30,7 +30,7 @@ public class AgentScript : MonoBehaviour, IPenguin
     public Transform huntingTarget;
     public Transform incubationTarget;
     public EggScript eggController;
-    public GameObject player;
+    public GameObject partner;
 
     public SphereCollider attackArea;
     public Animator animator;
@@ -173,7 +173,7 @@ public class AgentScript : MonoBehaviour, IPenguin
             return;
         }
 
-        bool inAttackState = animator.GetCurrentAnimatorStateInfo(0).IsName("Attack") || animator.GetCurrentAnimatorStateInfo(0).IsName("Scare");
+        bool inAttackState = animator.GetCurrentAnimatorStateInfo(0).IsName("Scare");
         if (inAttackState){
             attackAnimStarted = true;
         }
@@ -267,8 +267,9 @@ public class AgentScript : MonoBehaviour, IPenguin
                 new ActionNode(() => { if (agent != null && agent.isOnNavMesh && agent.hasPath) agent.ResetPath(); })
             }),
             new Sequence(new List<Node> { new ConditionNode(() => isHunting && hungerLevel < MAX_HUNGER_LEVEL), Hunt() }),
-            new Sequence(new List<Node> { new ConditionNode(() => currentEnemy != null), Attack() }),
+            // Critical hunger beats scaring skuas, otherwise a steady stream of enemies can starve the agent
             new Sequence(new List<Node> { new ConditionNode(() => hungerLevel <= MAX_HUNGER_LEVEL * 0.25f), Hunt() }),
+            new Sequence(new List<Node> { new ConditionNode(() => currentEnemy != null), Attack() }),
             new Sequence(new List<Node> {
                 new ConditionNode(() => hungerLevel <= MAX_HUNGER_LEVEL * 0.5f),
                 new ConditionNode(canLeaveEgg),
@@ -280,20 +281,26 @@ public class AgentScript : MonoBehaviour, IPenguin
     }
 
     void detectEnemies(){
-        currentEnemy = GameObject.FindGameObjectWithTag("Enemy");
-        if(currentEnemy != null){
-            EnemyScript enemyManager = currentEnemy.GetComponent<EnemyScript>();
-            if(enemyManager.IsScared()){
-                currentEnemy = null;
+        // Pick the closest skua that is still a threat (not scared, not out of reach in the air)
+        currentEnemy = null;
+        float closestDistance = float.MaxValue;
+        foreach (GameObject enemy in GameObject.FindGameObjectsWithTag("Enemy")){
+            EnemyScript enemyManager = enemy.GetComponent<EnemyScript>();
+            if(enemyManager == null || enemyManager.IsScared()) continue;
+
+            float distance = Vector3.Distance(transform.position, enemy.transform.position);
+            if(distance < closestDistance){
+                closestDistance = distance;
+                currentEnemy = enemy;
             }
         }
     }
 
     bool canLeaveEgg(){
         if(!isIncubating && !eggController.IsAlone()) return true;
-        float maxPlayerDistance = 10f;
-        float eggToPlayerDistance = Vector3.Distance(eggController.gameObject.transform.position, player.transform.position);
-        return eggToPlayerDistance < maxPlayerDistance;
+        float maxPartnerDistance = 10f;
+        float eggToPartnerDistance = Vector3.Distance(eggController.gameObject.transform.position, partner.transform.position);
+        return eggToPartnerDistance < maxPartnerDistance;
     }
 
     void Update() 
