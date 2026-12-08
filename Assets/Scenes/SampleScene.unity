@@ -1084,7 +1084,7 @@ MonoBehaviour:
   huntingTarget: {fileID: 42518483}
   incubationTarget: {fileID: 827176470}
   eggController: {fileID: 827176472}
-  player: {fileID: 5948540048577748050}
+  partner: {fileID: 5948540048577748050}
   attackArea: {fileID: 419085585}
   animator: {fileID: 1077644844}
   walkSpeedThreshold: 0.1
@@ -3852,7 +3852,7 @@ MonoBehaviour:
   huntingTarget: {fileID: 42518483}
   incubationTarget: {fileID: 827176470}
   eggController: {fileID: 827176472}
-  player: {fileID: 419085579}
+  partner: {fileID: 419085579}
   attackArea: {fileID: 977891758438645200}
   animator: {fileID: 585120029}
   walkSpeedThreshold: 0.1

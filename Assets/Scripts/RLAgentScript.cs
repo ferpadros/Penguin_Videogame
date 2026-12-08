@@ -8,6 +8,8 @@ public class RLAgentScript : Agent, IPenguin
 {
     private static string csvPath;   // static: survives scene reloads
     private static int episodeCount;
+    private static double trainingStartRealtime = -1; // real (unscaled) time the first episode began
+    private double episodeStartRealtime;               // real time this episode began (scene load)
     private bool episodeLogged;
 
     public enum AgentState { Attacking = 0, Incubating = 1, Hunting = 2 }
@@ -74,6 +76,11 @@ public class RLAgentScript : Agent, IPenguin
 
     public override void Initialize()
     {
+        // The scene is reloaded every episode, so Initialize marks the start of an episode.
+        // realtimeSinceStartup ignores Time.timeScale, so this is wall-clock time.
+        episodeStartRealtime = Time.realtimeSinceStartupAsDouble;
+        if (trainingStartRealtime < 0) trainingStartRealtime = episodeStartRealtime;
+
         agent = GetComponent<NavMeshAgent>();
         if (agent != null)
         {
@@ -185,10 +192,11 @@ public class RLAgentScript : Agent, IPenguin
     }
 
     /// <summary>Called by LogicScript when the game is over (egg lost, partner or penguin starved).</summary>
-    public void OnGameOver()
+    public void OnGameOver(string reason = "GAME OVER")
     {
         // Real terminal state: no explicit penalty, the agent simply loses all future reward.
-        LogEpisodeReward("GAME OVER");
+        // reason: EGG, AGENT_HUNGER or PARTNER_HUNGER (written to the episode CSV).
+        LogEpisodeReward(reason);
         EndEpisode();
     }
 
@@ -210,12 +218,17 @@ public class RLAgentScript : Agent, IPenguin
             string dir = System.IO.Path.Combine(Application.dataPath, "../TrainingLogs");
             System.IO.Directory.CreateDirectory(dir);
             csvPath = System.IO.Path.Combine(dir, $"episodes_{System.DateTime.Now:yyyyMMdd_HHmmss}.csv");
-            System.IO.File.WriteAllText(csvPath, "episode,academy_step,reason,reward\n");
+            System.IO.File.WriteAllText(csvPath,
+                "episode,academy_step,reason,reward,real_seconds,game_seconds,elapsed_seconds,timestamp\n");
             episodeCount = 0;
         }
         episodeCount++;
+        double now = Time.realtimeSinceStartupAsDouble;
+        double realSeconds = now - episodeStartRealtime;      // wall-clock length of this episode
+        double elapsedSeconds = now - trainingStartRealtime;  // wall-clock time since training began
+        float gameSeconds = Time.timeSinceLevelLoad;          // in-game (scaled) length of this episode
         System.IO.File.AppendAllText(csvPath, System.FormattableString.Invariant(
-            $"{episodeCount},{Academy.Instance.TotalStepCount},{reason},{GetCumulativeReward():F4}\n"));
+            $"{episodeCount},{Academy.Instance.TotalStepCount},{reason},{GetCumulativeReward():F4},{realSeconds:F2},{gameSeconds:F2},{elapsedSeconds:F1},{System.DateTime.Now:yyyy-MM-ddTHH:mm:ss}\n"));
         Debug.Log($"[RLAgent] EPISODE END ({reason}) total reward = {GetCumulativeReward():F3}", this);
     }
 

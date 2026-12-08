@@ -83,22 +83,23 @@ public class LogicScript : MonoBehaviour
 
         if(!eggController.IsEggFine()){
             Debug.Log("Termination reason: EGG");
-            GameOver(true);
+            GameOver(true, "EGG");
             return;
         }
 
         foreach (IPenguin penguin in penguins)
         {
             if(penguin.GetHungerLevel() <= 0){
-                Debug.Log("Termination reason: HUNGER");
-                GameOver(penguin is RLAgentScript);
+                string reason = penguin is RLAgentScript ? "AGENT_HUNGER" : "PARTNER_HUNGER";
+                Debug.Log($"Termination reason: {reason}");
+                GameOver(true, reason);
                 return;
             }
         }
     }
 
 
-    public void GameOver(bool penalizeAgent = false)
+    public void GameOver(bool penalizeAgent = false, string reason = "GAME OVER")
     {
         // While training: penalise the agent, end the episode and reload the scene
         // so the next episode starts from a fresh scene state.
@@ -109,7 +110,7 @@ public class LogicScript : MonoBehaviour
             if(penalizeAgent){
                 foreach (IPenguin penguin in penguins)
                 {
-                    if (penguin is RLAgentScript rlAgent) rlAgent.OnGameOver();
+                    if (penguin is RLAgentScript rlAgent) rlAgent.OnGameOver(reason);
                 }
             }
             PlayAgain();

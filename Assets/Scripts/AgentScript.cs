@@ -337,6 +337,10 @@ public class AgentScript : MonoBehaviour, IPenguin
         return isHunting;
     }
 
+    public bool IsIncubating(){
+        return isIncubating;
+    }
+
     public float GetHungerLevel(){
         return hungerLevel;
     }
