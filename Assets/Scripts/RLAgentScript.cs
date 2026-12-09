@@ -29,6 +29,7 @@ public class RLAgentScript : Agent, IPenguin
     public GameObject partner;
     public SphereCollider attackArea;
     public Animator animator;
+    [SerializeField] private GameplayAudio gameplayAudio;
 
     [Header("Animation")]
     [Tooltip("Minimum NavMeshAgent speed for the Walk animation to play.")]
@@ -295,6 +296,11 @@ public class RLAgentScript : Agent, IPenguin
     {
         isHunting = true;
         body.SetActive(false);
+        if (gameplayAudio != null)
+        {
+            gameplayAudio.SetMoving(false);
+            gameplayAudio.PlaySplash(true);
+        }
         if (agent != null) agent.isStopped = true;
     }
 
@@ -302,6 +308,7 @@ public class RLAgentScript : Agent, IPenguin
     {
         isHunting = false;
         body.SetActive(true);
+        if (gameplayAudio != null) gameplayAudio.PlaySplash(false);
         if (agent != null) agent.isStopped = false;
     }
 
@@ -309,6 +316,7 @@ public class RLAgentScript : Agent, IPenguin
     {
         isIncubating = true;
         body.SetActive(false);
+        if (gameplayAudio != null) gameplayAudio.SetMoving(false);
         if (agent != null) agent.isStopped = true;
         if (eggController != null) eggController.StartIncubation();
     }
@@ -330,6 +338,7 @@ public class RLAgentScript : Agent, IPenguin
     {
         if (animator != null && animator.isActiveAndEnabled)
             animator.SetBool("isWalking", walking);
+        if (gameplayAudio != null) gameplayAudio.SetMoving(walking);
     }
 
     void handleWalkAnimation()
@@ -440,6 +449,7 @@ public class RLAgentScript : Agent, IPenguin
 
         isAttacking = true;
         attackAnimStarted = false;
+        if (gameplayAudio != null) gameplayAudio.PlayCall();
         if (attackArea != null) attackArea.enabled = true;
         if (animator != null && animator.isActiveAndEnabled) animator.SetTrigger("Scare");
     }

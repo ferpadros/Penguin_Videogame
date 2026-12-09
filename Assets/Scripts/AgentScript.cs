@@ -34,6 +34,7 @@ public class AgentScript : MonoBehaviour, IPenguin
 
     public SphereCollider attackArea;
     public Animator animator;
+    [SerializeField] private GameplayAudio gameplayAudio;
 
     [Tooltip("Minimum NavMeshAgent speed for the Walk animation to play.")]
     public float walkSpeedThreshold = 0.1f;
@@ -115,18 +116,25 @@ public class AgentScript : MonoBehaviour, IPenguin
     void startHunting(){
         isHunting = true;
         body.SetActive(false);
+        if (gameplayAudio != null)
+        {
+            gameplayAudio.SetMoving(false);
+            gameplayAudio.PlaySplash(true);
+        }
         if (agent != null) agent.isStopped = true;
     }
 
     void stopHunting(){
         isHunting = false;
         body.SetActive(true);
+        if (gameplayAudio != null) gameplayAudio.PlaySplash(false);
         if (agent != null) agent.isStopped = false;
     }
 
     void startIncubating(){
         isIncubating = true;
         body.SetActive(false);
+        if (gameplayAudio != null) gameplayAudio.SetMoving(false);
         if (agent != null) agent.isStopped = true;
         if (eggController != null) eggController.StartIncubation();
     }
@@ -149,6 +157,7 @@ public class AgentScript : MonoBehaviour, IPenguin
     void SetWalking(bool walking){
         if (animator != null && animator.isActiveAndEnabled)
             animator.SetBool("isWalking", walking);
+        if (gameplayAudio != null) gameplayAudio.SetMoving(walking);
     }
 
     void handleWalkAnimation(){
@@ -188,6 +197,7 @@ public class AgentScript : MonoBehaviour, IPenguin
 
         isAttacking = true;
         attackAnimStarted = false;
+        if (gameplayAudio != null) gameplayAudio.PlayCall();
         if (attackArea != null) attackArea.enabled = true;
         if (animator != null && animator.isActiveAndEnabled) animator.SetTrigger("Scare");
     }
@@ -303,8 +313,10 @@ public class AgentScript : MonoBehaviour, IPenguin
         return eggToPartnerDistance < maxPartnerDistance;
     }
 
-    void Update() 
+    void Update()
     {
+        if (Time.deltaTime <= 0f) return;
+
         if(!isHunting){
             handleHunger();
             detectEnemies();

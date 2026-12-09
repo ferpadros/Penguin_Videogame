@@ -22,6 +22,9 @@ public class PlayerScript : MonoBehaviour, IPenguin
     private bool isHuntingAvailable = false;
     private bool isIncubationAvailable = false;
 
+    public bool CanHunt => isHuntingAvailable;
+    public bool CanIncubate => isIncubationAvailable && eggController != null && eggController.IsAlone();
+
     private GameObject body;
 
     public EggScript eggController;
@@ -29,6 +32,7 @@ public class PlayerScript : MonoBehaviour, IPenguin
     public Slider hungerSlider;
     public SphereCollider attackArea;
     public Animator animator;
+    [SerializeField] private GameplayAudio gameplayAudio;
 
     private bool isAttacking = false;
     private bool attackAnimStarted = false;
@@ -77,16 +81,23 @@ public class PlayerScript : MonoBehaviour, IPenguin
     void startHunting(){
         isHunting = true;
         body.SetActive(false);
+        if (gameplayAudio != null)
+        {
+            gameplayAudio.SetMoving(false);
+            gameplayAudio.PlaySplash(true);
+        }
     }
 
     void stopHunting(){
         isHunting = false;
         body.SetActive(true);
+        if (gameplayAudio != null) gameplayAudio.PlaySplash(false);
     }
 
     void startIncubating(){
         isIncubating = true;
         body.SetActive(false);
+        if (gameplayAudio != null) gameplayAudio.SetMoving(false);
         if (eggController != null)
         {
             eggController.StartIncubation(true);
@@ -105,7 +116,7 @@ public class PlayerScript : MonoBehaviour, IPenguin
             hungerSlider.value = hungerLevel;
         }
 
-        if(hungerLevel >= MAX_HUNGER_LEVEL || Keyboard.current.escapeKey.isPressed){
+        if(hungerLevel >= MAX_HUNGER_LEVEL || Keyboard.current.escapeKey.wasPressedThisFrame){
             stopHunting();
         }
     }
@@ -115,6 +126,7 @@ public class PlayerScript : MonoBehaviour, IPenguin
 
         isAttacking = true;
         attackAnimStarted = false;
+        if (gameplayAudio != null) gameplayAudio.PlayCall();
         if (attackArea != null) attackArea.enabled = true;
         if (animator != null) animator.SetTrigger("Scare");
     }
@@ -152,8 +164,10 @@ public class PlayerScript : MonoBehaviour, IPenguin
         }
     }
 
-    void Update() 
+    void Update()
     {
+        if (Time.deltaTime <= 0f || Keyboard.current == null) return;
+
         if(isHunting){
             SetWalking(false);
             handleHunting();
@@ -166,7 +180,7 @@ public class PlayerScript : MonoBehaviour, IPenguin
 
         if(isIncubating){
             SetWalking(false);
-            if(Keyboard.current.escapeKey.isPressed){
+            if(Keyboard.current.escapeKey.wasPressedThisFrame){
                 if (eggController != null) eggController.StopIncubation();
                 stopIncubating();
             }
@@ -179,16 +193,22 @@ public class PlayerScript : MonoBehaviour, IPenguin
             velocity.y = -2f; // Slight downward force to stay stuck to slopes/ground
         }
 
-        if(Keyboard.current.spaceKey.isPressed){
+        if(Keyboard.current.spaceKey.wasPressedThisFrame){
             startAttack();
         }
 
-        if(Keyboard.current.enterKey.isPressed){
-            if(isHuntingAvailable){
+        if (Keyboard.current.enterKey.wasPressedThisFrame)
+        {
+            if (CanHunt)
+            {
                 startHunting();
+                return;
             }
-            else if(isIncubationAvailable && eggController != null && eggController.IsAlone()){
+
+            if (CanIncubate)
+            {
                 startIncubating();
+                return;
             }
         }
 
@@ -212,6 +232,14 @@ public class PlayerScript : MonoBehaviour, IPenguin
         // Combine horizontal movement and vertical gravity velocity into a single Move call
         Vector3 finalMove = (move * moveSpeed) + velocity;
         controller.Move(finalMove * Time.deltaTime);
+
+        if (gameplayAudio != null)
+        {
+            Vector3 actualVelocity = controller.velocity;
+            actualVelocity.y = 0f;
+            gameplayAudio.SetMoving(move != Vector3.zero && controller.isGrounded
+                && actualVelocity.sqrMagnitude > 0.01f);
+        }
     }
 
     void OnTriggerEnter(Collider collider){

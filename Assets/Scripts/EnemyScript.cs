@@ -47,6 +47,8 @@ public class EnemyScript : MonoBehaviour
     [Tooltip("Total seconds the skua stays before giving up.")]
     public float patience = 30f;
 
+    [SerializeField] private GameplayAudio gameplayAudio;
+
     [Header("Debug")]
     public SkuaState state;
 
@@ -79,6 +81,7 @@ public class EnemyScript : MonoBehaviour
         circleTimer = circleTime;
         patienceTimer = patience;
         state = realisticBehaviour ? SkuaState.Circling : SkuaState.Landing;
+        if (gameplayAudio != null) gameplayAudio.PlayCall();
     }
 
     void Update()
@@ -245,6 +248,10 @@ public class EnemyScript : MonoBehaviour
     {
         if (state == newState) return;
         state = newState;
+        if (gameplayAudio != null)
+            gameplayAudio.SetMoving(state == SkuaState.Diving || state == SkuaState.Fleeing || state == SkuaState.Leaving);
+        if (state == SkuaState.Diving || state == SkuaState.Running)
+            ThreatenedNest?.Invoke(state);
     }
 
     void ChangeToFlyingAway(SkuaState newState)
@@ -287,6 +294,7 @@ public class EnemyScript : MonoBehaviour
 
     // Raised once, the moment an enemy becomes scared: (enemy, scarer)
     public static event System.Action<EnemyScript, GameObject> Scared;
+    public static event System.Action<SkuaState> ThreatenedNest;
 
     void OnTriggerEnter(Collider other)
     {

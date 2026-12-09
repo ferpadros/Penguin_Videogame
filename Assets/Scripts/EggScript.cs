@@ -12,6 +12,7 @@ public class EggScript : MonoBehaviour
     public GameObject penguin;
     public bool isAlone = true;
     public bool eaten = false;
+    public bool AlwaysShowWarmth { get; set; }
 
     private bool isPlayerIncubating = false;
     private bool isPlayerNear = false;
@@ -31,11 +32,10 @@ public class EggScript : MonoBehaviour
         }
     }
 
-    // Cold bar is visible only while the player is in the trigger and either
-    // nobody is incubating or the player is the one incubating.
+    // Scenes without the survival HUD use a proximity-only warmth meter.
     void RefreshColdBar(){
         if (coldSlider == null) return;
-        coldSlider.gameObject.SetActive(isPlayerNear && (isAlone || isPlayerIncubating));
+        coldSlider.gameObject.SetActive(AlwaysShowWarmth || isPlayerNear && (isAlone || isPlayerIncubating));
         coldSlider.value = coldLevel;
     }
 

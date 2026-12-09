@@ -401,6 +401,7 @@ GameObject:
   - component: {fileID: 7366214005023564419}
   - component: {fileID: 4909800711168542069}
   - component: {fileID: 9025757226841796785}
+  - component: {fileID: 840628261002250014}
   m_Layer: 6
   m_Name: Enemy
   m_TagString: Enemy
@@ -468,6 +469,24 @@ MonoBehaviour:
   gravity: -9.81
   scared: 0
   animator: {fileID: 6754149602733506160}
+  gameplayAudio: {fileID: 840628261002250014}
+--- !u!114 &840628261002250014
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7356279540885044495}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 28edc6a9c03944cabc018406a66e6d1c, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::GameplayAudio
+  call: {fileID: 8300000, guid: 5de75b3d3997840e59ade88b69689e2f, type: 3}
+  movement: {fileID: 8300000, guid: f56571bcb4645467cbc6d1a9da68344c, type: 3}
+  splash: {fileID: 0}
+  callVolume: 0.48
+  movementVolume: 0.28
 --- !u!1 &7568027888714922778
 GameObject:
   m_ObjectHideFlags: 0

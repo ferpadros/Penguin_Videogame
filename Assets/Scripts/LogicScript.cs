@@ -1,77 +1,82 @@
 using System.Collections.Generic;
 using UnityEngine;
-using TMPro;
 using UnityEngine.SceneManagement;
 
 public class LogicScript : MonoBehaviour
 {
+    [Header("Win condition")]
+    public float gameDurationSeconds = 300f;
+    public EggScript eggController;
+    [SerializeField] private SurvivalHud survivalHud;
+
+    private readonly List<IPenguin> penguins = new List<IPenguin>();
     private GameObject gameOverPanel;
     private GameObject winPanel;
+    private float elapsed;
+    private bool useSurvivalHud;
+    private bool waitingForStart;
+    private bool roundFinished;
     private bool restarting;
 
-    [Header("Win condition")]
-    public float gameDurationSeconds = 300f; // 5 minutes
-    private float elapsed;
-    public EggScript eggController;
+    public float ElapsedSeconds => elapsed;
+    public float SecondsRemaining => Mathf.Max(0f, gameDurationSeconds - elapsed);
 
-    // Every object tagged "Penguin" (player, scripted agent or RL agent)
-    private readonly List<IPenguin> penguins = new List<IPenguin>();
+    private static bool IsTraining => Unity.MLAgents.Academy.IsInitialized
+        && Unity.MLAgents.Academy.Instance.IsCommunicatorOn;
 
     void Awake()
     {
-        // Undo the pause from a previous game over, but never while training:
-        // ML-Agents sets Time.timeScale (e.g. 20x) and this would reset it to real time
-        // on every scene reload.
-        bool training = Unity.MLAgents.Academy.IsInitialized && Unity.MLAgents.Academy.Instance.IsCommunicatorOn;
-        if (!training) Time.timeScale = 1f;
-        Canvas canvas = FindFirstObjectByType<Canvas>();
-        if (canvas != null)
-        {
-          
-            Transform panelTransform = canvas.transform.Find("GameOver");
-
-            if (panelTransform != null)
-            {
-                gameOverPanel = panelTransform.gameObject;
-            }
-            else
-            {
-                Debug.LogError("LogicScript: Could not find child object named 'GameOver' under Canvas!");
-            }
-
-            Transform winPanelTransform = canvas.transform.Find("Win");
-
-            if (winPanelTransform != null)
-            {
-                winPanel = winPanelTransform.gameObject;
-            }
-            else
-            {
-                Debug.LogError("LogicScript: Could not find child object named 'Win' under Canvas!");
-            }
-
-        }
+        // A trainer owns the time scale while running episodes.
+        if (!IsTraining) Time.timeScale = 1f;
+        AudioListener.pause = false;
     }
 
     void Start()
     {
-        foreach (GameObject obj in GameObject.FindGameObjectsWithTag("Penguin"))
+        useSurvivalHud = survivalHud != null && survivalHud.isActiveAndEnabled && !IsTraining;
+        if (useSurvivalHud)
         {
-            IPenguin penguin = obj.GetComponentInParent<IPenguin>();
-            if (penguin != null && !penguins.Contains(penguin))
-            {
-                penguins.Add(penguin);
-            }
+            waitingForStart = true;
+            Time.timeScale = 0f;
+            survivalHud.ShowBriefing(this);
+            return;
+        }
+
+        Canvas canvas = FindFirstObjectByType<Canvas>();
+        if (canvas != null)
+        {
+            gameOverPanel = canvas.transform.Find("GameOver")?.gameObject;
+            winPanel = canvas.transform.Find("Win")?.gameObject;
+        }
+
+        FindPenguins();
+    }
+
+    public void BeginRound()
+    {
+        if (!waitingForStart) return;
+
+        FindPenguins();
+        waitingForStart = false;
+        Time.timeScale = 1f;
+    }
+
+    private void FindPenguins()
+    {
+        penguins.Clear();
+        foreach (GameObject penguinObject in GameObject.FindGameObjectsWithTag("Penguin"))
+        {
+            IPenguin penguin = penguinObject.GetComponentInParent<IPenguin>();
+            if (penguin != null && !penguins.Contains(penguin)) penguins.Add(penguin);
         }
 
         if (penguins.Count == 0)
-        {
-            Debug.LogWarning("LogicScript: no objects tagged 'Penguin' with a penguin script were found.");
-        }
+            Debug.LogWarning("LogicScript: no objects tagged Penguin with a penguin script were found.");
     }
 
-    public void Update(){
-        if (restarting) return;
+    public void Update()
+    {
+        if (restarting || waitingForStart || roundFinished) return;
 
         elapsed += Time.deltaTime;
         if (elapsed >= gameDurationSeconds)
@@ -81,7 +86,8 @@ public class LogicScript : MonoBehaviour
             return;
         }
 
-        if(!eggController.IsEggFine()){
+        if (!eggController.IsEggFine())
+        {
             Debug.Log("Termination reason: EGG");
             GameOver(true, "EGG");
             return;
@@ -89,64 +95,74 @@ public class LogicScript : MonoBehaviour
 
         foreach (IPenguin penguin in penguins)
         {
-            if(penguin.GetHungerLevel() <= 0){
-                string reason = penguin is RLAgentScript ? "AGENT_HUNGER" : "PARTNER_HUNGER";
-                Debug.Log($"Termination reason: {reason}");
-                GameOver(true, reason);
-                return;
-            }
+            if (penguin.GetHungerLevel() > 0) continue;
+
+            string reason = penguin is PlayerScript ? "PLAYER_HUNGER"
+                : penguin is RLAgentScript ? "AGENT_HUNGER" : "PARTNER_HUNGER";
+            Debug.Log($"Termination reason: {reason}");
+            GameOver(true, reason);
+            return;
         }
     }
 
-
     public void GameOver(bool penalizeAgent = false, string reason = "GAME OVER")
     {
-        // While training: penalise the agent, end the episode and reload the scene
-        // so the next episode starts from a fresh scene state.
-        if (Unity.MLAgents.Academy.IsInitialized && Unity.MLAgents.Academy.Instance.IsCommunicatorOn)
+        if (restarting || waitingForStart || roundFinished) return;
+        if (IsTraining)
         {
-            if (restarting) return;
             restarting = true;
-            if(penalizeAgent){
+            if (penalizeAgent)
+            {
                 foreach (IPenguin penguin in penguins)
                 {
-                    if (penguin is RLAgentScript rlAgent) rlAgent.OnGameOver(reason);
+                    if (penguin is RLAgentScript agent) agent.OnGameOver(reason);
                 }
             }
+
             PlayAgain();
             return;
         }
 
-        if (gameOverPanel != null)
+        string message = reason switch
         {
-            gameOverPanel.SetActive(true);
-        }
-        Time.timeScale = 0f;
+            "EGG" => eggController.eaten ? "A skua got the egg." : "The egg froze.",
+            "PLAYER_HUNGER" => "You ran out of food.",
+            "PARTNER_HUNGER" or "AGENT_HUNGER" => "Your partner ran out of food.",
+            _ => "The colony did not survive."
+        };
+        FinishRound(false, message);
     }
 
     public void Win()
     {
-        if (Unity.MLAgents.Academy.IsInitialized && Unity.MLAgents.Academy.Instance.IsCommunicatorOn)
+        if (restarting || waitingForStart || roundFinished) return;
+        if (IsTraining)
         {
-            if (restarting) return;
             restarting = true;
             foreach (IPenguin penguin in penguins)
             {
-                if (penguin is RLAgentScript rlAgent) rlAgent.OnWin();
+                if (penguin is RLAgentScript agent) agent.OnWin();
             }
+
             PlayAgain();
             return;
         }
-        if (winPanel != null)
-        {
-            winPanel.SetActive(true);
-        }
+
+        FinishRound(true, "Both penguins survived and the egg is safe.");
+    }
+
+    private void FinishRound(bool won, string message)
+    {
+        roundFinished = true;
         Time.timeScale = 0f;
+        AudioListener.pause = true;
+
+        if (useSurvivalHud) survivalHud.ShowResult(won, message);
+        else (won ? winPanel : gameOverPanel)?.SetActive(true);
     }
 
     public void PlayAgain()
     {
         SceneManager.LoadScene(SceneManager.GetActiveScene().name);
     }
-
 }
