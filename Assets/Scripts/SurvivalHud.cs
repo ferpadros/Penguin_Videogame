@@ -3,6 +3,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.AI;
 using UnityEngine.InputSystem;
+using UnityEngine.Serialization;
 using UnityEngine.UI;
 
 [RequireComponent(typeof(CanvasScaler))]
@@ -10,8 +11,12 @@ public sealed class SurvivalHud : MonoBehaviour
 {
     [Header("Keyboard play")]
     [SerializeField] private PlayerScript player;
-    [SerializeField] private AgentScript partner;
-    [SerializeField] private RLAgentScript trainingPenguin;
+    [Tooltip("The RL penguin the player teams up with.")]
+    [FormerlySerializedAs("trainingPenguin")]
+    [SerializeField] private RLAgentScript teammate;
+    [Tooltip("Behavior-tree penguin used only as the RL agent's partner during training; the player replaces it.")]
+    [FormerlySerializedAs("partner")]
+    [SerializeField] private AgentScript trainingPartner;
     [SerializeField] private Camera overviewCamera;
     [SerializeField] private Camera playerCamera;
 
@@ -54,13 +59,14 @@ public sealed class SurvivalHud : MonoBehaviour
         logic = game;
         egg = game.eggController;
 
-        // Start on the ground at the position of the penguin the player takes over.
-        Vector3 start = trainingPenguin.transform.position;
+        // The player takes over the behavior-tree penguin's place (it was only the RL agent's
+        // training partner): start on the ground at its position.
+        Vector3 start = trainingPartner.transform.position;
         if (NavMesh.SamplePosition(start, out NavMeshHit ground, 6f, NavMesh.AllAreas))
             start = ground.position;
-        player.transform.SetPositionAndRotation(start, trainingPenguin.transform.rotation);
-        trainingPenguin.gameObject.SetActive(false);
-        partner.partner = player.gameObject;
+        player.transform.SetPositionAndRotation(start, trainingPartner.transform.rotation);
+        trainingPartner.gameObject.SetActive(false);
+        teammate.SetPartner(player.gameObject);
         oldPrompt.enabled = false;
         oldScore.SetActive(false);
 
@@ -76,7 +82,7 @@ public sealed class SurvivalHud : MonoBehaviour
 
         briefing = ScreenShade("Briefing");
         Vector2 center = new Vector2(0.5f, 0.5f);
-        RectTransform card = Panel("How to play", briefing, center, center, Vector2.zero, 520, 390, Ink);
+        RectTransform card = Panel("How to play", briefing, center, center, Vector2.zero, 520, 442, Ink);
         Panel("Accent", card, Vector2.up, Vector2.up, Vector2.zero, 520, 4, Ice);
         Label("Title", card, 34, 24, 452, 60, 42, "Penguin Survival", Text, FontStyles.Bold);
         Label("Objective", card, 34, 86, 452, 58, 21,
@@ -87,6 +93,7 @@ public sealed class SurvivalHud : MonoBehaviour
         BriefingControl(card, 246, "Space", "Scare a nearby skua");
         BriefingControl(card, 284, "Esc", "Stop warming the egg or hunting");
         roundButton = ActionButton(card, 332, "Start round", StartRound);
+        QuitButton(card, 384);
     }
 
     private void StartRound()
@@ -166,7 +173,7 @@ public sealed class SurvivalHud : MonoBehaviour
     {
         timer.text = Clock(Mathf.CeilToInt(logic.SecondsRemaining));
         float ownHunger = Mathf.Clamp(player.GetHungerLevel(), 0, 100);
-        float otherHunger = Mathf.Clamp(partner.GetHungerLevel(), 0, 100);
+        float otherHunger = Mathf.Clamp(teammate.GetHungerLevel(), 0, 100);
         float warmth = Mathf.Clamp(egg.GetColdLevel(), 0, EggScript.MAX_COLD_LEVEL);
 
         hungerPercent.SetText("{0:0}%", ownHunger);
@@ -194,14 +201,14 @@ public sealed class SurvivalHud : MonoBehaviour
 
     private string GetPartnerAction()
     {
-        if (partner.IsIncubating()) return "Keeping the egg warm";
-        if (partner.IsHunting()) return "Feeding at sea";
+        if (teammate.IsIncubating()) return "Keeping the egg warm";
+        if (teammate.IsHunting()) return "Feeding at sea";
 
-        return partner.currentState switch
+        return teammate.CurrentState switch
         {
-            AgentScript.AgentState.Incubating => "Heading to the nest",
-            AgentScript.AgentState.Hunting => "Heading to the shore",
-            AgentScript.AgentState.Attacking => "Chasing a skua",
+            RLAgentScript.AgentState.Incubating => "Heading to the nest",
+            RLAgentScript.AgentState.Hunting => "Heading to the shore",
+            RLAgentScript.AgentState.Attacking => "Chasing a skua",
             _ => "Near the colony"
         };
     }
@@ -234,7 +241,7 @@ public sealed class SurvivalHud : MonoBehaviour
 
         RectTransform shade = ScreenShade("Round result");
         Vector2 center = new Vector2(0.5f, 0.5f);
-        RectTransform card = Panel("Result", shade, center, center, Vector2.zero, 520, 312, Ink);
+        RectTransform card = Panel("Result", shade, center, center, Vector2.zero, 520, 364, Ink);
         Panel("Accent", card, Vector2.up, Vector2.up, Vector2.zero, 520, 4, won ? Ice : Amber);
         Label("Heading", card, 34, 24, 452, 65, 41, won ? "You survived!" : "Round over", Text, FontStyles.Bold);
         Label("Outcome", card, 34, 94, 452, 38, 21, message, Muted);
@@ -247,6 +254,7 @@ public sealed class SurvivalHud : MonoBehaviour
             FontStyles.Bold, TextAlignmentOptions.MidlineRight);
         timeSurvived.textWrappingMode = TextWrappingModes.NoWrap;
         roundButton = ActionButton(card, 240, won ? "Play again" : "Try again", logic.PlayAgain);
+        QuitButton(card, 292);
     }
 
     void OnDisable()
@@ -269,9 +277,24 @@ public sealed class SurvivalHud : MonoBehaviour
         Label(action, card, 166, top, 320, 34, 18, action, Text);
     }
 
-    private Button ActionButton(RectTransform card, float top, string title, Action run)
+    private void QuitButton(RectTransform card, float top) =>
+        ActionButton(card, top, "Quit", QuitGame, Track, Text);
+
+    private static void QuitGame()
     {
-        RectTransform area = Panel(title, card, Vector2.up, Vector2.up, new Vector2(34, -top), 452, 42, Ice);
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#else
+        Application.Quit();
+#endif
+    }
+
+    private Button ActionButton(RectTransform card, float top, string title, Action run)
+        => ActionButton(card, top, title, run, Ice, Ink);
+
+    private Button ActionButton(RectTransform card, float top, string title, Action run, Color fill, Color ink)
+    {
+        RectTransform area = Panel(title, card, Vector2.up, Vector2.up, new Vector2(34, -top), 452, 42, fill);
         Image target = area.GetComponent<Image>();
         target.raycastTarget = true;
         Button button = area.gameObject.AddComponent<Button>();
@@ -286,7 +309,7 @@ public sealed class SurvivalHud : MonoBehaviour
             fadeDuration = 0.1f
         };
         button.onClick.AddListener(() => run());
-        Label("Label", area, 0, 0, 452, 42, 19, title, Ink, FontStyles.Bold, TextAlignmentOptions.Center);
+        Label("Label", area, 0, 0, 452, 42, 19, title, ink, FontStyles.Bold, TextAlignmentOptions.Center);
         return button;
     }
 

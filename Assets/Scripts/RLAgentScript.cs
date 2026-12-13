@@ -587,4 +587,13 @@ public class RLAgentScript : Agent, IPenguin
     public bool IsHunting() => isHunting;
     public bool IsIncubating() => isIncubating;
     public float GetHungerLevel() => hungerLevel;
+    public AgentState CurrentState => currentState;
+
+    /// <summary>Swaps the penguin this agent shares the egg with (e.g. the player replacing the training partner).</summary>
+    public void SetPartner(GameObject newPartner)
+    {
+        partner = newPartner;
+        // The player may still be inactive while the briefing is shown.
+        partnerController = newPartner != null ? newPartner.GetComponentInParent<IPenguin>(true) : null;
+    }
 }
