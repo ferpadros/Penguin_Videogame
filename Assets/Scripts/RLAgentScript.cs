@@ -12,6 +12,16 @@ public class RLAgentScript : Agent, IPenguin
     private double episodeStartRealtime;               // real time this episode began (scene load)
     private bool episodeLogged;
 
+    // Domain reload is disabled (Enter Play Mode Options), so statics survive between Play
+    // sessions. Reset them on every Play start so each training session gets its own CSV.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        csvPath = null;
+        episodeCount = 0;
+        trainingStartRealtime = -1;
+    }
+
     public enum AgentState { Attacking = 0, Incubating = 1, Hunting = 2 }
     private AgentState currentState = AgentState.Hunting; // overwritten by the first decision
 
@@ -21,6 +31,13 @@ public class RLAgentScript : Agent, IPenguin
     public float hungerSpeed = 2f;
     private const float MAX_HUNGER_LEVEL = 100f;
     public float hungerLevel = MAX_HUNGER_LEVEL;
+    [Tooltip("Once in the sea, the agent keeps hunting without new decisions until hunger reaches this fraction (0..1).")]
+    [Range(0f, 1f)] public float huntCommitLevel = 0.8f;
+    [Tooltip("Waiting at the egg for the partner to leave is one committed action; it is released (new decisions every decisionInterval) once hunger drops to this fraction (0..1).")]
+    [Range(0f, 1f)] public float waitReconsiderLevel = 0.25f;
+    [Tooltip("While sitting on the egg, the agent decides whether to keep incubating every this many seconds (instead of every decisionInterval). Below waitReconsiderLevel it decides every decisionInterval again.")]
+    public float incubateDecisionInterval = 10f;
+    private float incubateHoldTimer;
 
     [Header("Scene references")]
     public Transform huntingTarget;
@@ -47,12 +64,15 @@ public class RLAgentScript : Agent, IPenguin
     [Header("Enemy detection")]
     public float enemyDetectionRange = 50f;
 
-    // Single reward: every second alive earns healthRewardPerSecond × min(egg warmth, own hunger),
-    // both normalized to 0..1. It is never negative, so ending the episode always costs future
-    // reward (no explicit game-over penalty or win bonus needed), and it drops as soon as either
-    // bar starts falling, warning the agent long before the game is lost.
+    // Main reward: every second alive earns healthRewardPerSecond × min(egg warmth, own hunger),
+    // both normalized to 0..1, so it drops as soon as either bar starts falling and ending the
+    // episode always costs future reward (no game-over penalty or win bonus needed).
+    // Only exception: staying in the sea with a full hunger bar costs fullInSeaPenaltyPerSecond.
+    // The agent can't know how hungry its partner is, so it must go back once it has eaten.
+    // Keep the penalty above healthRewardPerSecond, otherwise staying in the sea still pays.
     [Header("Reward")]
     public float healthRewardPerSecond = 0.01f; // max ~3 over a 300 s episode
+    public float fullInSeaPenaltyPerSecond = 0.02f;
 
     private NavMeshAgent agent;
     private GameObject body;
@@ -158,13 +178,26 @@ public class RLAgentScript : Agent, IPenguin
 
         // Time since the egg was last known to be warmed (0..1 over the penalty ramp)
         sensor.AddObservation(Mathf.Clamp01(timeSinceIncubated / (2f * noIncubationTime)));
+
+        // Partner's distance to the egg (0..1, -1 = unknown while hunting). Visible from land,
+        // e.g. while incubating the agent can see the partner coming back to take over.
+        if (isHunting || partner == null || eggController == null)
+        {
+            sensor.AddObservation(-1f);
+        }
+        else
+        {
+            float partnerEggDist = Vector3.Distance(partner.transform.position, eggController.transform.position);
+            sensor.AddObservation(Mathf.Clamp01(partnerEggDist / maxDistance));
+        }
     }
 
     public override void WriteDiscreteActionMask(IDiscreteActionMask actionMask)
     {
-        // Can't attack what isn't there. Underwater the agent can't see enemies,
-        // so the mask must not leak that information.
-        if (currentEnemy == null && !isHunting)
+        // Can't attack what isn't there. Underwater it is always masked: the agent can't see
+        // enemies there (so this leaks nothing), and otherwise it learns to use a blind attack
+        // to pop out of the sea, check on the partner and dive back in.
+        if (isHunting || currentEnemy == null)
             actionMask.SetActionEnabled(0, (int)AgentState.Attacking, false);
     }
 
@@ -181,7 +214,7 @@ public class RLAgentScript : Agent, IPenguin
         actionInProgress = true;
     }
 
-    // The only reward. Applied every frame scaled by Time.deltaTime (weight is per second),
+    // All rewards. Applied every frame scaled by Time.deltaTime (weights are per second),
     // so it doesn't depend on how often decisions happen.
     private void applyHealthReward(float dt)
     {
@@ -190,13 +223,17 @@ public class RLAgentScript : Agent, IPenguin
             ? Mathf.Clamp01(eggController.GetColdLevel() / EggScript.MAX_COLD_LEVEL)
             : 1f;
         AddReward(healthRewardPerSecond * Mathf.Min(eggNorm, hungerNorm) * dt);
+
+        // Nothing left to gain in the sea: go back and relieve the partner
+        if (isHunting && hungerLevel >= MAX_HUNGER_LEVEL)
+            AddReward(-fullInSeaPenaltyPerSecond * dt);
     }
 
     /// <summary>Called by LogicScript when the game is over (egg lost, partner or penguin starved).</summary>
     public void OnGameOver(string reason = "GAME OVER")
     {
         // Real terminal state: no explicit penalty, the agent simply loses all future reward.
-        // reason: EGG, AGENT_HUNGER or PARTNER_HUNGER (written to the episode CSV).
+        // reason: EGG_EATEN, EGG_FROZEN, RL_HUNGER (RL penguin starved) or BT_HUNGER (behavior-tree partner starved) (written to the episode CSV).
         LogEpisodeReward(reason);
         EndEpisode();
     }
@@ -230,7 +267,7 @@ public class RLAgentScript : Agent, IPenguin
         float gameSeconds = Time.timeSinceLevelLoad;          // in-game (scaled) length of this episode
         System.IO.File.AppendAllText(csvPath, System.FormattableString.Invariant(
             $"{episodeCount},{Academy.Instance.TotalStepCount},{reason},{GetCumulativeReward():F4},{realSeconds:F2},{gameSeconds:F2},{elapsedSeconds:F1},{System.DateTime.Now:yyyy-MM-ddTHH:mm:ss}\n"));
-        Debug.Log($"[RLAgent] EPISODE END ({reason}) total reward = {GetCumulativeReward():F3}", this);
+        Debug.Log($"[RLAgent] EPISODE {episodeCount} END ({reason}) total reward = {GetCumulativeReward():F3}", this);
     }
 
     void Update()
@@ -315,6 +352,7 @@ public class RLAgentScript : Agent, IPenguin
     void startIncubating()
     {
         isIncubating = true;
+        incubateHoldTimer = 0f;
         body.SetActive(false);
         if (gameplayAudio != null) gameplayAudio.SetMoving(false);
         if (agent != null) agent.isStopped = true;
@@ -404,20 +442,36 @@ public class RLAgentScript : Agent, IPenguin
     {
         if (isIncubating)
         {
-            completeAction();
+            // Sitting on the egg is a committed action too, like eating and waiting: a new
+            // decision every incubateDecisionInterval seconds, not every second. Otherwise the
+            // agent has to pick Incubating ~30 times in a row to cover the partner's trip to the
+            // sea, which random exploration never does, so it never learns that staying pays off.
+            // It can still leave at any of those decisions, and skuas still interrupt (Attacking).
+            if (!actionInProgress) return;
+            incubateHoldTimer += Time.deltaTime;
+            if (incubateHoldTimer >= incubateDecisionInterval
+                || hungerLevel <= MAX_HUNGER_LEVEL * waitReconsiderLevel)
+            {
+                incubateHoldTimer = 0f;
+                completeAction();
+            }
             return;
         }
 
         if (isIncubationAvailable && eggController != null && eggController.IsAlone())
         {
+            // Keep the action going: the branch above holds it for incubateDecisionInterval
             startIncubating();
-            completeAction();
         }
         else if (isIncubationAvailable && eggController != null && !eggController.IsAlone())
         {
-            // At the egg but the partner is already incubating: release the action so the
-            // agent can decide again instead of waiting here forever.
-            completeAction();
+            // At the egg but the partner is already incubating: wait here as part of the same
+            // action and take over as soon as the egg is free (branch above). One decision covers
+            // the whole wait, instead of the agent having to pick Incubating ~30 times in a row.
+            // Skuas can still interrupt it (Attacking), and once hunger gets low the action is
+            // released so the agent can decide every decisionInterval whether to keep waiting.
+            if (agent != null && agent.isOnNavMesh && agent.hasPath) agent.ResetPath();
+            if (hungerLevel <= MAX_HUNGER_LEVEL * waitReconsiderLevel) completeAction();
         }
         else if (incubationTarget != null && agent != null && agent.isOnNavMesh)
         {
@@ -433,7 +487,10 @@ public class RLAgentScript : Agent, IPenguin
             {
                 startHunting();
             }
-            completeAction();
+            // Committed action: keep eating without new decisions until the bar reaches
+            // huntCommitLevel. From there the policy is asked again every decisionInterval
+            // and can keep hunting (top up to 100%) or leave.
+            if (hungerLevel >= MAX_HUNGER_LEVEL * huntCommitLevel) completeAction();
         }
         else if (huntingTarget != null && agent != null && agent.isOnNavMesh)
         {
@@ -509,7 +566,8 @@ public class RLAgentScript : Agent, IPenguin
         // An enemy is an important observation change, so let the policy
         // respond immediately instead of waiting for the normal interval.
         // The policy still decides whether to interrupt the current action.
-        if (currentEnemy != null && currentEnemy != previousEnemy)
+        // Not underwater: the agent can't see enemies from there.
+        if (!isHunting && currentEnemy != null && currentEnemy != previousEnemy)
             RequestDecision();
     }
 

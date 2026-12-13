@@ -22,6 +22,9 @@ a.out = a.out or HERE / a.csv.stem
 a.out.mkdir(parents=True, exist_ok=True)
 
 df = pd.read_csv(a.csv)
+# Older logs used other names for the same outcomes
+df["reason"] = df["reason"].replace({"AGENT_HUNGER": "RL_HUNGER", "HUNGER": "RL_HUNGER",
+                                     "PARTNER_HUNGER": "BT_HUNGER", "SCRIPTED_HUNGER": "BT_HUNGER"})
 df["win"] = (df["reason"] == "WIN").astype(float)
 df["ep_len"] = df["academy_step"].diff().fillna(df["academy_step"].iloc[0])
 df.loc[df["ep_len"] <= 0, "ep_len"] = float("nan")  # step-counter resets
@@ -72,10 +75,16 @@ fig.tight_layout()
 fig.savefig(a.out / "combined.png", dpi=130)
 plt.close(fig)
 
-# Episode outcomes (WIN, EGG, AGENT_HUNGER, PARTNER_HUNGER; older logs only have GAME OVER)
-REASON_COLORS = {"WIN": "tab:green", "EGG": "tab:orange", "AGENT_HUNGER": "tab:red",
-                 "PARTNER_HUNGER": "tab:purple", "GAME OVER": "tab:gray", "OTHER": "black"}
-reasons = [r for r in REASON_COLORS if r in set(df["reason"])]
+# Episode outcomes (WIN, EGG_EATEN, EGG_FROZEN, RL_HUNGER, BT_HUNGER, PLAYER_HUNGER;
+# older logs have EGG for both egg endings, the oldest only GAME OVER)
+REASON_COLORS = {"WIN": "tab:green", "EGG_EATEN": "tab:orange", "EGG_FROZEN": "tab:blue",
+                 "EGG": "tab:orange", "RL_HUNGER": "tab:red",
+                 "BT_HUNGER": "tab:purple", "PLAYER_HUNGER": "tab:brown", "GAME OVER": "tab:gray", "OTHER": "black"}
+# Logs with detailed reasons always list every game-over type, even ones that never happened
+DETAILED = ["WIN", "EGG", "RL_HUNGER", "BT_HUNGER"] if "EGG" in set(df["reason"]) \
+    else ["WIN", "EGG_EATEN", "EGG_FROZEN", "RL_HUNGER", "BT_HUNGER"]
+detailed = "GAME OVER" not in set(df["reason"])
+reasons = [r for r in REASON_COLORS if r in set(df["reason"]) or (detailed and r in DETAILED)]
 reasons += sorted(set(df["reason"]) - set(reasons))
 shares = pd.DataFrame({r: roll((df["reason"] == r).astype(float)) * 100 for r in reasons})
 fig, ax = plt.subplots(figsize=(12, 5))
@@ -83,7 +92,8 @@ ax.stackplot(x, *(shares[r] for r in reasons), labels=reasons,
              colors=[REASON_COLORS.get(r, None) for r in reasons], alpha=0.85)
 ax.set_ylim(0, 100)
 ax.set_xlim(x.iloc[0], x.iloc[-1])
-ax.legend(loc="upper left")
+counts = df["reason"].value_counts()
+ax.legend([f"{r} ({counts.get(r, 0)})" for r in reasons], loc="upper left")
 decorate(ax, f"episode outcome % (rolling {w})")
 ax.set_xlabel("episode")
 fig.tight_layout()
@@ -121,7 +131,7 @@ if has_time:
 
 last = df.tail(1000)
 print(f"saved {', '.join(saved)} to {a.out}")
-print("outcome counts:", df["reason"].value_counts().to_dict())
+print("outcome counts:", {r: int(counts.get(r, 0)) for r in reasons})
 if has_time:
     timed = df[df["real_seconds"].notna()]
     print(f"total training time: {timed['elapsed_seconds'].iloc[-1] / 3600:.2f} h")

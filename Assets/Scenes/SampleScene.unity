@@ -519,26 +519,6 @@ Canvas:
   m_SortingLayerID: 0
   m_SortingOrder: 0
   m_TargetDisplay: 0
---- !u!114 &840628261002250015
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 249424913}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 3d9d3124057e40c98accac6224dff50f, type: 3}
-  m_Name:
-  m_EditorClassIdentifier: Assembly-CSharp::SurvivalHud
-  player: {fileID: 919132148608189745}
-  partner: {fileID: 1877294194739738385}
-  trainingPenguin: {fileID: 419085580}
-  overviewCamera: {fileID: 92766903}
-  playerCamera: {fileID: 330585545}
-  font: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
-  oldPrompt: {fileID: 300016466}
-  oldScore: {fileID: 1071057746}
 --- !u!224 &249424917
 RectTransform:
   m_ObjectHideFlags: 0
@@ -1103,35 +1083,19 @@ MonoBehaviour:
   turnSpeed: 180
   hungerSpeed: 1
   hungerLevel: 100
+  huntCommitLevel: 0.8
   huntingTarget: {fileID: 42518483}
   incubationTarget: {fileID: 827176470}
   eggController: {fileID: 827176472}
   partner: {fileID: 5948540048577748050}
   attackArea: {fileID: 419085585}
   animator: {fileID: 1077644844}
+  gameplayAudio: {fileID: 840628261002250013}
   walkSpeedThreshold: 0.1
   maxDistance: 50
   decisionInterval: 1
   enemyDetectionRange: 50
   healthRewardPerSecond: 0.01
-  gameplayAudio: {fileID: 840628261002250013}
---- !u!114 &840628261002250013
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 419085579}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 28edc6a9c03944cabc018406a66e6d1c, type: 3}
-  m_Name:
-  m_EditorClassIdentifier: Assembly-CSharp::GameplayAudio
-  call: {fileID: 8300000, guid: 1ebfc8fa018d040ceb89778e4e61a01f, type: 3}
-  movement: {fileID: 8300000, guid: 18d4171e1591140f2a52fcd79b93fb5d, type: 3}
-  splash: {fileID: 8300000, guid: 02ebb6389336e4e8293bb87588d4af72, type: 3}
-  callVolume: 0.5
-  movementVolume: 0.22
 --- !u!114 &419085581
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1145,7 +1109,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Unity.ML-Agents::Unity.MLAgents.Policies.BehaviorParameters
   m_BrainParameters:
-    VectorObservationSize: 7
+    VectorObservationSize: 8
     NumStackedVectorObservations: 1
     m_ActionSpec:
       m_NumContinuousActions: 0
@@ -3785,6 +3749,77 @@ Transform:
   - {fileID: 234214472}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &840628261002250011
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 919132148608189744}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 28edc6a9c03944cabc018406a66e6d1c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GameplayAudio
+  call: {fileID: 8300000, guid: 1ebfc8fa018d040ceb89778e4e61a01f, type: 3}
+  movement: {fileID: 8300000, guid: 18d4171e1591140f2a52fcd79b93fb5d, type: 3}
+  splash: {fileID: 8300000, guid: 02ebb6389336e4e8293bb87588d4af72, type: 3}
+  callVolume: 0.5
+  movementVolume: 0.22
+--- !u!114 &840628261002250012
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5948540048577748050}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 28edc6a9c03944cabc018406a66e6d1c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GameplayAudio
+  call: {fileID: 8300000, guid: 1ebfc8fa018d040ceb89778e4e61a01f, type: 3}
+  movement: {fileID: 8300000, guid: 18d4171e1591140f2a52fcd79b93fb5d, type: 3}
+  splash: {fileID: 8300000, guid: 02ebb6389336e4e8293bb87588d4af72, type: 3}
+  callVolume: 0.5
+  movementVolume: 0.22
+--- !u!114 &840628261002250013
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 419085579}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 28edc6a9c03944cabc018406a66e6d1c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GameplayAudio
+  call: {fileID: 8300000, guid: 1ebfc8fa018d040ceb89778e4e61a01f, type: 3}
+  movement: {fileID: 8300000, guid: 18d4171e1591140f2a52fcd79b93fb5d, type: 3}
+  splash: {fileID: 8300000, guid: 02ebb6389336e4e8293bb87588d4af72, type: 3}
+  callVolume: 0.5
+  movementVolume: 0.22
+--- !u!114 &840628261002250015
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 249424913}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3d9d3124057e40c98accac6224dff50f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SurvivalHud
+  player: {fileID: 919132148608189745}
+  partner: {fileID: 1877294194739738385}
+  trainingPenguin: {fileID: 419085580}
+  overviewCamera: {fileID: 92766903}
+  playerCamera: {fileID: 330585545}
+  font: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
+  oldPrompt: {fileID: 300016466}
+  oldScore: {fileID: 1071057746}
 --- !u!1 &919132148608189744
 GameObject:
   m_ObjectHideFlags: 0
@@ -3827,23 +3862,6 @@ MonoBehaviour:
   attackArea: {fileID: 660863080}
   animator: {fileID: 234214474}
   gameplayAudio: {fileID: 840628261002250011}
---- !u!114 &840628261002250011
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 919132148608189744}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 28edc6a9c03944cabc018406a66e6d1c, type: 3}
-  m_Name:
-  m_EditorClassIdentifier: Assembly-CSharp::GameplayAudio
-  call: {fileID: 8300000, guid: 1ebfc8fa018d040ceb89778e4e61a01f, type: 3}
-  movement: {fileID: 8300000, guid: 18d4171e1591140f2a52fcd79b93fb5d, type: 3}
-  splash: {fileID: 8300000, guid: 02ebb6389336e4e8293bb87588d4af72, type: 3}
-  callVolume: 0.5
-  movementVolume: 0.22
 --- !u!54 &919132148608189746
 Rigidbody:
   m_ObjectHideFlags: 0
@@ -3915,25 +3933,8 @@ MonoBehaviour:
   partner: {fileID: 419085579}
   attackArea: {fileID: 977891758438645200}
   animator: {fileID: 585120029}
-  walkSpeedThreshold: 0.1
   gameplayAudio: {fileID: 840628261002250012}
---- !u!114 &840628261002250012
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5948540048577748050}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 28edc6a9c03944cabc018406a66e6d1c, type: 3}
-  m_Name:
-  m_EditorClassIdentifier: Assembly-CSharp::GameplayAudio
-  call: {fileID: 8300000, guid: 1ebfc8fa018d040ceb89778e4e61a01f, type: 3}
-  movement: {fileID: 8300000, guid: 18d4171e1591140f2a52fcd79b93fb5d, type: 3}
-  splash: {fileID: 8300000, guid: 02ebb6389336e4e8293bb87588d4af72, type: 3}
-  callVolume: 0.5
-  movementVolume: 0.22
+  walkSpeedThreshold: 0.1
 --- !u!4 &3215059896632439324
 Transform:
   m_ObjectHideFlags: 0

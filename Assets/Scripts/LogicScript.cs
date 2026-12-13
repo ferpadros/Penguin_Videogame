@@ -33,6 +33,10 @@ public class LogicScript : MonoBehaviour
 
     void Start()
     {
+        // Mute while training: audio isn't sped up with timeScale, so sounds just pile up.
+        // In Start, not Awake: by now the RL agent has connected to the trainer.
+        AudioListener.volume = IsTraining ? 0f : 1f;
+
         useSurvivalHud = survivalHud != null && survivalHud.isActiveAndEnabled && !IsTraining;
         if (useSurvivalHud)
         {
@@ -88,8 +92,9 @@ public class LogicScript : MonoBehaviour
 
         if (!eggController.IsEggFine())
         {
-            Debug.Log("Termination reason: EGG");
-            GameOver(true, "EGG");
+            string eggReason = eggController.eaten ? "EGG_EATEN" : "EGG_FROZEN";
+            Debug.Log($"Termination reason: {eggReason}");
+            GameOver(true, eggReason);
             return;
         }
 
@@ -98,7 +103,7 @@ public class LogicScript : MonoBehaviour
             if (penguin.GetHungerLevel() > 0) continue;
 
             string reason = penguin is PlayerScript ? "PLAYER_HUNGER"
-                : penguin is RLAgentScript ? "AGENT_HUNGER" : "PARTNER_HUNGER";
+                : penguin is RLAgentScript ? "RL_HUNGER" : "BT_HUNGER";
             Debug.Log($"Termination reason: {reason}");
             GameOver(true, reason);
             return;
@@ -125,9 +130,10 @@ public class LogicScript : MonoBehaviour
 
         string message = reason switch
         {
-            "EGG" => eggController.eaten ? "A skua got the egg." : "The egg froze.",
+            "EGG_EATEN" => "A skua got the egg.",
+            "EGG_FROZEN" => "The egg froze.",
             "PLAYER_HUNGER" => "You ran out of food.",
-            "PARTNER_HUNGER" or "AGENT_HUNGER" => "Your partner ran out of food.",
+            "BT_HUNGER" or "RL_HUNGER" => "Your partner ran out of food.",
             _ => "The colony did not survive."
         };
         FinishRound(false, message);

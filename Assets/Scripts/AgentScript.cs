@@ -279,13 +279,16 @@ public class AgentScript : MonoBehaviour, IPenguin
             new Sequence(new List<Node> { new ConditionNode(() => isHunting && hungerLevel < MAX_HUNGER_LEVEL), Hunt() }),
             // Critical hunger beats scaring skuas, otherwise a steady stream of enemies can starve the agent
             new Sequence(new List<Node> { new ConditionNode(() => hungerLevel <= MAX_HUNGER_LEVEL * 0.25f), Hunt() }),
-            new Sequence(new List<Node> { new ConditionNode(() => currentEnemy != null), Attack() }),
+            // Only chase skuas when not sitting on the egg: a skua only goes for an egg left alone,
+            // so getting up to chase it is what would put the egg in danger.
+            new Sequence(new List<Node> { new ConditionNode(() => currentEnemy != null && !isIncubating), Attack() }),
             new Sequence(new List<Node> {
                 new ConditionNode(() => hungerLevel <= MAX_HUNGER_LEVEL * 0.5f),
                 new ConditionNode(canLeaveEgg),
                 Hunt()
             }),
-            new Sequence(new List<Node> { new ConditionNode(() => !isIncubating && !eggController.IsAlone()), Hunt() }),
+            // Otherwise go to the egg: sit on it if it's free, or wait next to it so the partner
+            // incubating can hand it over without leaving it alone.
             Incubate()
         });
     }
